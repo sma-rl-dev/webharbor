@@ -1,0 +1,35 @@
+# tester-env image for ONE WebHarbor site.
+#
+# Build context  = fork root, trimmed by .dockerignore to requirements.lock only.
+# Named context  = "site" -> sites/<site>/ (passed by docker-compose.tester-env.yml),
+#                  so the other ~150 sites (640 MB) never enter the build.
+# The site's instance_seed/ DB and static/images are committed in the fork, so the
+# build is hermetic apart from the base image and PyPI.
+# At runtime app.py copies instance_seed/<site>.db to instance/<site>.db when the
+# latter is missing; instance/ is not in the image, so every new container starts
+# from the pristine seed.
+
+FROM python:3.12-slim-bookworm@sha256:782412e85d0f0984994c290652577d4018aff08145c85b262bb63dc0c7522254
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    LANG=C.UTF-8
+
+COPY requirements.lock /opt/requirements.lock
+# requirements.lock carries --hash pins that fail to resolve (SQLAlchemy mismatch);
+# the exact ==versions are kept, only the hashes are dropped.
+RUN --mount=type=cache,target=/root/.cache/pip \
+    sed 's/ --hash=.*$//' /opt/requirements.lock > /opt/requirements.nohash \
+    && pip install -r /opt/requirements.nohash
+
+RUN useradd --uid 1000 --create-home app && mkdir /srv/site && chown app:app /srv/site
+WORKDIR /srv/site
+USER app
+
+COPY --from=site --chown=app:app . /srv/site
+# Guard against a developer's local run state leaking into the image.
+RUN rm -rf instance __pycache__ && test -n "$(ls instance_seed/*.db)"
+
+EXPOSE 8000
+CMD ["python3", "-c", "from app import app; app.run(host='0.0.0.0', port=8000, debug=False, use_reloader=False, threaded=True)"]

@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "app": "webharbor-bestbuy",
+  "site": "bestbuy",
+  "theme": "Offline Best Buy mirror: 125 captured product cards in 12 categories, 15 pickup stores, synthetic accounts, carts, orders, rewards and support tickets",
+  "credentials": {
+    "primary": {"email": "alice.j@test.com", "password": "TestPass123!", "full_name": "Alice Jordan"},
+    "users": [
+      {"email": "alice.j@test.com", "full_name": "Alice Jordan", "tier": "My Best Buy Total", "city": "Seattle, WA", "store": "bellevue-downtown", "points": 1840, "certificates": 0},
+      {"email": "bob.c@test.com", "full_name": "Bob Chen", "tier": "My Best Buy Plus", "city": "Austin, TX", "store": "austin-domain", "points": 2080, "certificates": 1},
+      {"email": "carol.d@test.com", "full_name": "Carol Diaz", "tier": "My Best Buy Plus", "city": "Chicago, IL", "store": "chicago-river-north", "points": 2320, "certificates": 2},
+      {"email": "david.k@test.com", "full_name": "David Kim", "tier": "My Best Buy Core", "city": "Boston, MA", "store": "boston-back-bay", "points": 2560, "certificates": 3}
+    ],
+    "note": "All four users share the password TestPass123!."
+  },
+  "health": {"ok": true, "site": "bestbuy", "products": 125, "stores": 15, "orders": 60},
+  "login_check": {"path": "/account", "expect_text": "Alice Jordan"},
+  "seed_command": "./tester-env seed --site bestbuy (recreates the container from the committed instance_seed DB; also done by deploy)",
+  "reset_command": "./tester-env reset --site bestbuy && ./tester-env deploy --site bestbuy",
+  "verify_command": "./tester-env verify --site bestbuy",
+  "counts": {
+    "users": 4, "brands": 48, "categories": 12, "products": 125, "stores": 15,
+    "orders": 60, "order_items": 80, "reviews": 274, "cart_items": 8, "wishlist_items": 16,
+    "compare_items": 12, "protection_plans": 250, "pickup_slots": 45, "deals": 5,
+    "support_tickets": 8, "support_articles": 24, "reward_activities": 20, "delivery_options": 3
+  },
+  "records": {
+    "categories": "laptops, tvs-home-theater, tablets, cameras, headphones, gaming, smart-home, monitors, storage-networking, appliances, phones-wearables, printers-office",
+    "stores": "15 stores incl. seattle-north, bellevue-downtown, austin-domain, chicago-river-north, boston-back-bay",
+    "seeded_carts": "each user starts with 2 cart lines: alice 2 items (HP 14 laptop product 1 via delivery; product 2 via pickup at bellevue-downtown), bob 3 items, carol 2 items, david 3 items",
+    "orders": "15 seeded orders per user (BBY-240001 is alice's delivered pickup order, total 935.02); /orders lookup also works for guests with order number + email",
+    "wishlist": "4 wishlist items per user",
+    "deals": "5 'Top Deal' laptops, e.g. product 3 (HP OmniBook 3 16\") 45% off, product 1 (HP 14\" N150, SKU 6667483) 29% off",
+    "first_product": "id 1, SKU 6667483, HP 14\" Laptop Intel N150, price 249.99, list 349.99, rating 4.4 (90 reviews), pickup-eligible"
+  },
+  "notes": [
+    "State (carts, orders, wishlist, compare, accounts) lives in a SQLite DB inside the container; it is restored from the committed seed on every container start.",
+    "Pages make no external network calls; all images are local (static/images).",
+    "New rows (orders, registrations) get wall-clock created/placed timestamps and order numbers; assert on structure, not on dates.",
+    "SECRET_KEY is fixed, so a browser session cookie survives a container recreate and stays logged in (the user id is re-read from the restored DB); clear cookies between runs if that matters."
+  ]
+}

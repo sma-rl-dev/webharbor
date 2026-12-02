@@ -1,0 +1,251 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# WebHarbor - Tester Environment CLI (one site per run)
+# Usage: ./tester-env <command> [--site <site>] [--run-id <id>] [--port <port>]
+# Commands: deploy, seed, verify, reset, stop, logs, status, help
+
+RUN_ID="${RUN_ID:-default}"
+PORT="${PORT:-40059}"
+SITE=""
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+COMPOSE_FILE="${SCRIPT_DIR}/docker-compose.tester-env.yml"
+
+# rl-env sets TESTER_ENV_APP to the app slug (webharbor-<site>).
+TESTER_ENV_APP="${TESTER_ENV_APP:-}"
+
+refresh_names() {
+    if [[ -z "${SITE}" && "${TESTER_ENV_APP}" == webharbor-* ]]; then
+        SITE="${TESTER_ENV_APP#webharbor-}"
+    fi
+    if [[ -z "${SITE}" ]]; then
+        echo "Error: pass --site <site> or set TESTER_ENV_APP=webharbor-<site>." >&2
+        exit 1
+    fi
+    if [[ ! "${SITE}" =~ ^[a-z0-9_]+$ || ! -d "${SCRIPT_DIR}/sites/${SITE}" ]]; then
+        echo "Error: unknown site '${SITE}' (no sites/${SITE} directory)." >&2
+        exit 1
+    fi
+    SEED_MANIFEST="${SCRIPT_DIR}/sites/${SITE}/tester-env-seed.json"
+
+    local suffix="" slug="${SITE//_/-}"
+    if [[ "${RUN_ID}" != "default" ]]; then
+        suffix="-${RUN_ID}"
+    fi
+    CONTAINER_NAME="tester-env-webharbor-${slug}${suffix}"
+    # IMAGE_TAG set by scripts/rl-env is used verbatim; RUN_ID never enters the image name.
+    IMAGE_NAME="${IMAGE_TAG:-tester-env-webharbor-${slug}:dev}"
+    COMPOSE_PROJECT="${COMPOSE_PROJECT_NAME:-tester-env-webharbor-${slug}${suffix}}"
+}
+
+compose_env() {
+    COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT}" \
+    CONTAINER_NAME="${CONTAINER_NAME}" \
+    IMAGE_TAG="${IMAGE_NAME}" \
+    PORT="${PORT}" \
+    SITE="${SITE}" \
+    docker compose \
+        -p "${COMPOSE_PROJECT}" \
+        -f "${COMPOSE_FILE}" \
+        --project-directory "${SCRIPT_DIR}" \
+        "$@"
+}
+
+manifest_get() {
+    python3 -I - "${SEED_MANIFEST}" "$1" <<'PY'
+import json, sys
+value = json.load(open(sys.argv[1]))
+for key in sys.argv[2].split("."):
+    value = value[key]
+print(value)
+PY
+}
+
+wait_for_health() {
+    local attempt
+    for attempt in $(seq 1 60); do
+        if curl -sf "http://localhost:${PORT}/_health" >/dev/null 2>&1; then
+            echo "==> App healthy after ${attempt}s"
+            return 0
+        fi
+        sleep 1
+    done
+    echo "Error: app did not become healthy at http://localhost:${PORT}/_health" >&2
+    compose_env logs --tail 80 >&2 || true
+    exit 1
+}
+
+require_running() {
+    if ! compose_env ps --status running --format '{{.Name}}' 2>/dev/null | grep -qx "${CONTAINER_NAME}"; then
+        echo "Error: container ${CONTAINER_NAME} is not running. Run './tester-env deploy --site ${SITE}' first." >&2
+        exit 1
+    fi
+}
+
+# Always a fresh container: app.py copies instance_seed/<site>.db into instance/ on start.
+start_fresh() {
+    compose_env up -d --no-build --force-recreate --remove-orphans
+    wait_for_health
+}
+
+cmd_deploy() {
+    echo "==> Building ${IMAGE_NAME} from sites/${SITE} (build context: requirements.lock + site dir only)..."
+    compose_env build
+    echo "==> Starting ${CONTAINER_NAME} on port ${PORT} from the seed database..."
+    start_fresh
+    echo "==> Deployment complete."
+    echo "    URL:      http://localhost:${PORT}/"
+    echo "    Login:    $(manifest_get credentials.primary.email) / $(manifest_get credentials.primary.password)"
+}
+
+# The DB is baked into the image, so seeding means restoring it: recreate the container.
+cmd_seed() {
+    echo "==> Restoring the seed database (recreating ${CONTAINER_NAME})..."
+    start_fresh
+    echo "==> Seed complete."
+}
+
+cmd_verify() {
+    require_running
+    echo "==> Verifying health counts and a CSRF form login on http://localhost:${PORT}/ ..."
+    python3 -I - "${SEED_MANIFEST}" "http://localhost:${PORT}" <<'PY'
+import http.cookiejar, json, re, sys, urllib.error, urllib.parse, urllib.request
+
+manifest = json.load(open(sys.argv[1]))
+base = sys.argv[2]
+errors = []
+
+health = json.load(urllib.request.urlopen(base + "/_health", timeout=10))
+for key, want in manifest["health"].items():
+    if health.get(key) != want:
+        errors.append(f"/_health {key}: got {health.get(key)!r}, expected {want!r}")
+print(f"    health: {health}")
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+jar = http.cookiejar.CookieJar()
+opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), NoRedirect)
+cred = manifest["credentials"]["primary"]
+page = opener.open(base + "/login", timeout=10).read().decode()
+token = re.search(r'name="csrf_token" value="([^"]+)"', page)
+if not token:
+    errors.append("login form has no csrf_token field")
+else:
+    body = urllib.parse.urlencode(
+        {"csrf_token": token.group(1), "email": cred["email"], "password": cred["password"]}
+    ).encode()
+    try:
+        opener.open(base + "/login", body, timeout=10)
+        errors.append("login POST did not redirect")
+    except urllib.error.HTTPError as exc:
+        if exc.code != 302:
+            errors.append(f"login POST returned HTTP {exc.code}, expected 302")
+    account = opener.open(base + manifest["login_check"]["path"], timeout=10).read().decode()
+    if manifest["login_check"]["expect_text"] not in account:
+        errors.append(f"{manifest['login_check']['path']} lacks {manifest['login_check']['expect_text']!r} after login")
+    else:
+        print(f"    login:  {cred['email']} -> {manifest['login_check']['path']} shows {manifest['login_check']['expect_text']!r}")
+
+if errors:
+    raise SystemExit("Error: seeded state does not match the manifest:\n- " + "\n- ".join(errors))
+PY
+    echo "==> Verify passed."
+}
+
+cmd_reset() {
+    echo "==> Resetting ${CONTAINER_NAME} (compose down; the DB lives only in the container)..."
+    compose_env down --remove-orphans || true
+    echo "==> Reset complete. Run 'deploy' to start fresh."
+}
+
+cmd_stop() {
+    echo "==> Stopping ${CONTAINER_NAME}..."
+    compose_env stop
+}
+
+cmd_logs() {
+    compose_env logs -f --tail 100 "$@"
+}
+
+cmd_status() {
+    if compose_env ps --status running --format '{{.Name}}' 2>/dev/null | grep -qx "${CONTAINER_NAME}"; then
+        echo "Status: RUNNING"
+        echo "URL: http://localhost:${PORT}/"
+        echo "Browser URL: ${TESTER_ENV_BROWSER_ORIGIN:-http://host.docker.internal:${PORT}/}"
+        echo "Container: ${CONTAINER_NAME}"
+        echo "Image: ${IMAGE_NAME}"
+        echo "Site: ${SITE}"
+        echo "Credentials: $(manifest_get credentials.primary.email) / $(manifest_get credentials.primary.password)"
+    else
+        echo "Status: NOT RUNNING"
+    fi
+}
+
+cmd_help() {
+    cat <<EOF
+WebHarbor - Tester Environment CLI
+
+Usage: ./tester-env <command> [--site <site>] [--run-id <id>] [--port <port>]
+
+Commands:
+  deploy    Build the site image (context: requirements.lock + sites/<site>), start a fresh container
+  seed      Restore the seed database by recreating the container (state is lost)
+  verify    Assert /_health counts and a real CSRF form login from sites/<site>/tester-env-seed.json
+  reset     compose down for this run (no host state exists)
+  stop      Stop the container
+  logs      Tail container logs
+  status    Show container status, URL and credentials
+  help      Show this help message
+
+Options:
+  --site <site>   Site under sites/. Default: TESTER_ENV_APP with the 'webharbor-' prefix stripped
+  --run-id <id>   Isolate container and compose project for parallel runs. Default: default
+  --port <port>   Host port bound to container port 8000. Default: 40059
+
+Environment:
+  TESTER_ENV_APP  App slug set by scripts/rl-env (webharbor-<site>)
+  IMAGE_TAG       Image name used verbatim when set (content-addressed by rl-env)
+
+Notes:
+  - The SQLite DB is copied from sites/<site>/instance_seed at container start and lives
+    only inside the container, so every start is pristine.
+  - The site's instance_seed and static/images are committed in this fork; builds are offline
+    apart from the base image and PyPI.
+EOF
+}
+
+main() {
+    local cmd="${1:-help}"
+    shift || true
+
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --site) SITE="${2:?--site requires a value}"; shift 2 ;;
+            --run-id) RUN_ID="${2:?--run-id requires a value}"; shift 2 ;;
+            --port) PORT="${2:?--port requires a value}"; shift 2 ;;
+            --help|-h) cmd_help; exit 0 ;;
+            *) echo "Unknown option: $1" >&2; cmd_help; exit 1 ;;
+        esac
+    done
+
+    if [[ "${cmd}" == "help" || "${cmd}" == "--help" || "${cmd}" == "-h" ]]; then
+        cmd_help
+        exit 0
+    fi
+    refresh_names
+
+    case "${cmd}" in
+        deploy) cmd_deploy ;;
+        seed) cmd_seed ;;
+        verify) cmd_verify ;;
+        reset) cmd_reset ;;
+        stop) cmd_stop ;;
+        logs) cmd_logs ;;
+        status) cmd_status ;;
+        *) echo "Unknown command: ${cmd}" >&2; cmd_help; exit 1 ;;
+    esac
+}
+
+main "$@"

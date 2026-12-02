@@ -1,0 +1,17 @@
+# tester-env compose file for one WebHarbor site (single container, SQLite inside it).
+# The ./tester-env CLI supplies every variable; there is deliberately no volume:
+# the DB lives in the container, so `down` is the reset.
+name: ${COMPOSE_PROJECT_NAME:-tester-env-webharbor}
+
+services:
+  site:
+    build:
+      context: .
+      dockerfile: Dockerfile.tester-env
+      additional_contexts:
+        site: ./sites/${SITE:?SITE is required}
+    image: ${IMAGE_TAG:-tester-env-webharbor:dev}
+    container_name: ${CONTAINER_NAME:-tester-env-webharbor}
+    init: true  # python as PID 1 ignores SIGTERM; tini avoids the 10 s kill grace on recreate
+    ports:
+      - "${PORT:-40059}:8000"

@@ -1,0 +1,5 @@
+# tester-env build context is requirements.lock only; the site arrives through the
+# "site" named context (sites/<site>/), not through this one.
+# (BuildKit picks this file up for Dockerfile.tester-env; upstream's .dockerignore is untouched.)
+*
+!requirements.lock
