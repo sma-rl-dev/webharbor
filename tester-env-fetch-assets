@@ -1,14 +1,30 @@
 #!/usr/bin/env bash
 # Fetch one site's heavy assets at the pinned HF revision and force-add them to git.
-# Usage: ./tester-env-fetch-assets <site>   (needs `hf` and python3 >= 3.11.4 on PATH)
+# Usage: ./tester-env-fetch-assets <site>
+# scripts/fetch_assets.sh runs inside Dockerfile.tester-env's pinned python image (hf CLI,
+# Python >= 3.11.4 tarfile filters) as the calling user, so the host needs only Docker.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 SITE="${1:?usage: tester-env-fetch-assets <site>}"
-scripts/fetch_assets.sh "${SITE}"
-git add -f "sites/${SITE}/instance_seed" "sites/${SITE}/static/images"
-# external_cache is only added when non-empty.
-if [[ -n "$(find "sites/${SITE}/static/external_cache" -type f 2>/dev/null | head -1)" ]]; then
-    git add -f "sites/${SITE}/static/external_cache"
+[[ "${SITE}" =~ ^[a-z0-9_]+$ && -d "sites/${SITE}" ]] || { echo "Unknown site: ${SITE}" >&2; exit 1; }
+IMAGE="$(sed -n 's/^FROM \(python:[^ ]*\).*/\1/p' Dockerfile.tester-env | head -1)"
+HF_HUB_VERSION=2.5.0
+docker run --rm --name "tester-env-webharbor-fetch-${SITE//_/-}-$$" \
+    --user "$(id -u):$(id -g)" -e HOME=/tmp -e HF_TOKEN \
+    -v "${PWD}:/work" -w /work "${IMAGE}" \
+    sh -c "pip install -q --no-cache-dir --disable-pip-version-check --target /tmp/py 'huggingface_hub==${HF_HUB_VERSION}' \
+        && PATH=/tmp/py/bin:\$PATH PYTHONPATH=/tmp/py scripts/fetch_assets.sh '${SITE}'"
+# GitHub rejects files over 100 MB; such a site cannot live in the shared fork.
+BIG="$(find "sites/${SITE}/instance_seed" "sites/${SITE}/static" -type f -size +95M 2>/dev/null || true)"
+if [[ -n "${BIG}" ]]; then
+    echo "Error: files over 95 MB cannot be committed to the fork:" >&2
+    echo "${BIG}" >&2
+    exit 1
 fi
+for dir in instance_seed static/images static/external_cache; do
+    if [[ -n "$(find "sites/${SITE}/${dir}" -type f ! -name .gitkeep 2>/dev/null | head -1)" ]]; then
+        git add -f "sites/${SITE}/${dir}"
+    fi
+done
 du -sh "sites/${SITE}/instance_seed" "sites/${SITE}/static/images" "sites/${SITE}/static/external_cache" 2>/dev/null || true
 git status --short "sites/${SITE}" | wc -l

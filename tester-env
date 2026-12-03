@@ -16,7 +16,9 @@ TESTER_ENV_APP="${TESTER_ENV_APP:-}"
 
 refresh_names() {
     if [[ -z "${SITE}" && "${TESTER_ENV_APP}" == webharbor-* ]]; then
+        # Corpus slugs use hyphens, site dirs underscores: webharbor-micro-center -> micro_center.
         SITE="${TESTER_ENV_APP#webharbor-}"
+        SITE="${SITE//-/_}"
     fi
     if [[ -z "${SITE}" ]]; then
         echo "Error: pass --site <site> or set TESTER_ENV_APP=webharbor-<site>." >&2

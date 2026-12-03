@@ -24,10 +24,16 @@ used verbatim as the image name; `RUN_ID` scopes only the compose project/contai
 - Per-site heavy assets (`instance_seed/`, `static/images/`, `static/external_cache/` if
   non-empty) are force-added to git (gitignored upstream) so builds are offline.
   `./tester-env-fetch-assets <site>` fetches them from `ChilleD/WebHarbor` @ the
-  `.assets-revision` pin (via `scripts/fetch_assets.sh`) and force-adds them. Needs `hf` and
-  Python >= 3.11.4 (`tarfile` filters) on PATH.
+  `.assets-revision` pin (via `scripts/fetch_assets.sh`, run inside the Dockerfile's pinned
+  python image, so the host needs only Docker) and force-adds them. It refuses files over
+  95 MB (GitHub's limit is 100 MB).
 
 ## Adding a site
+
+The corpus slug is `webharbor-<site>` with `_` written as `-` (`webharbor-micro-center` ->
+`sites/micro_center`); `tester-env` maps it back. The default port is the site's `port` in
+`harbor/sites-metadata.json`. Everything below happens inside `sites/<site>/`: the fork root
+is shared by every site, so root tooling changes are operator work, never part of adding a site.
 
 1. `./tester-env-fetch-assets <site>`, then commit the assets.
 2. Add `sites/<site>/tester-env-seed.json` (copy bestbuy's shape). `login_check.field` is the
