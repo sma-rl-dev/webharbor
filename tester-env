@@ -129,12 +129,12 @@ jar = http.cookiejar.CookieJar()
 opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), NoRedirect)
 cred = manifest["credentials"]["primary"]
 page = opener.open(base + "/login", timeout=10).read().decode()
-token = re.search(r'name="csrf_token" value="([^"]+)"', page)
+token = re.search(r'<input[^>]*name="csrf_token"[^>]*value="([^"]+)"', page)
 if not token:
     errors.append("login form has no csrf_token field")
 else:
     body = urllib.parse.urlencode(
-        {"csrf_token": token.group(1), "email": cred["email"], "password": cred["password"]}
+        {"csrf_token": token.group(1), manifest["login_check"].get("field", "email"): cred["email"], "password": cred["password"]}
     ).encode()
     try:
         opener.open(base + "/login", body, timeout=10)

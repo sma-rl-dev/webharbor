@@ -1489,6 +1489,12 @@ def server_error(e):
     return render_template('500.html'), 500
 
 
+@app.route('/_health')
+def health():
+    return jsonify({'ok': True, 'site': 'amazon', 'products': Product.query.count(),
+                    'users': User.query.count(), 'orders': Order.query.count()})
+
+
 # ----- Seed Data -----
 
 def seed_database():

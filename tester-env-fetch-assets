@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Fetch one site's heavy assets at the pinned HF revision and force-add them to git.
+# Usage: ./tester-env-fetch-assets <site>   (needs `hf` and python3 >= 3.11.4 on PATH)
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")"
+SITE="${1:?usage: tester-env-fetch-assets <site>}"
+scripts/fetch_assets.sh "${SITE}"
+git add -f "sites/${SITE}/instance_seed" "sites/${SITE}/static/images"
+# external_cache is only added when non-empty.
+if [[ -n "$(find "sites/${SITE}/static/external_cache" -type f 2>/dev/null | head -1)" ]]; then
+    git add -f "sites/${SITE}/static/external_cache"
+fi
+du -sh "sites/${SITE}/instance_seed" "sites/${SITE}/static/images" "sites/${SITE}/static/external_cache" 2>/dev/null || true
+git status --short "sites/${SITE}" | wc -l

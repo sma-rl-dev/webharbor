@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "app": "webharbor-amazon",
+  "site": "amazon",
+  "theme": "Offline Amazon mirror: 407 products in 8 departments with variants, ~8k reviews, Prime pricing, cart, checkout with saved addresses/payment methods, orders, returns and wishlist",
+  "credentials": {
+    "primary": {"email": "alice.j@test.com", "password": "TestPass123!", "full_name": "Alice Johnson"},
+    "users": [
+      {"email": "alice.j@test.com", "full_name": "Alice Johnson", "prime": true, "city": "San Francisco, CA", "orders": 4, "cart_lines": 3, "addresses": 2, "payment_methods": 3},
+      {"email": "bob.c@test.com", "full_name": "Bob Chen", "prime": false, "city": "Austin, TX", "orders": 2, "cart_lines": 0, "addresses": 1, "payment_methods": 1},
+      {"email": "carol.d@test.com", "full_name": "Carol Davis", "prime": true, "city": "New York, NY", "orders": 1, "cart_lines": 0, "addresses": 3, "payment_methods": 2},
+      {"email": "david.k@test.com", "full_name": "David Kim", "prime": true, "city": "Chicago, IL", "orders": 3, "cart_lines": 0, "addresses": 2, "payment_methods": 2}
+    ],
+    "note": "All four users share TestPass123!. 31 more filler users (jessica.m@test.com ... trevor.l@test.com, reviewers only) exist; demo@amazon.com is user 1 (password unverified). Only Alice has a seeded cart."
+  },
+  "health": {"ok": true, "site": "amazon", "products": 407, "users": 35, "orders": 10},
+  "login_check": {"path": "/account", "expect_text": "Alice Johnson", "field": "email"},
+  "seed_command": "./tester-env seed --site amazon (recreates the container from the committed instance_seed DB; also done by deploy)",
+  "reset_command": "./tester-env reset --site amazon && ./tester-env deploy --site amazon",
+  "verify_command": "./tester-env verify --site amazon",
+  "counts": {
+    "users": 35, "categories": 8, "products": 407, "reviews": 8146, "orders": 10, "order_items": 12,
+    "cart_items": 3, "payment_methods": 8, "saved_addresses": 8, "wishlist_items": 0, "returns": 0,
+    "deal_products": 23, "bestseller_products": 31, "prime_products": 407, "free_returns_products": 407
+  },
+  "records": {
+    "categories": "electronics (97 products), home (111), fashion (59), books (39), computers (23), sports (28), toys (28), beauty (4); stray category_slugs home-kitchen (15) and sports-outdoors (3) also exist on products",
+    "conditions": "389 New, 12 'Used - Good', 3 Refurbished, 2 'Used - Like New', 1 'Used - Acceptable' (used Nintendo Switch Lite task)",
+    "price_range": "4.99 to 1799.99",
+    "product_1": "id 1, slug echo-dot-5th-gen-smart-speaker-with-alexa, Echo Dot (5th Gen), 49.99, rating 4.7 (48215 reviews)",
+    "alice_cart": "3 lines: product 19 Levi's 501 Jeans 49.99 (Size 32x30, Medium Wash), product 22 Adidas Cloudfoam Pure 64.99 (Size 8, White/Black), product 1 Echo Dot 49.99 (Charcoal)",
+    "alice_orders": "ids 1-4: 112-1428485-9415417 processing 355.06; 112-5975676-6392989 shipped 54.11; 112-5835680-6018861 delivered 86.58; 112-9820069-7979167 delivered 649.49 (all Visa)",
+    "other_orders": "bob ids 5 (delivered 162.36), 6 (processing 26.55); carol id 7 (delivered 1189.66); david ids 8 (delivered 1623.74), 9 (processing 1407.24), 10 (cancelled 97.41)",
+    "cart_rules": "shipping 0 for Prime users or subtotal > 35, else 5.99; tax = round(subtotal * 0.0825, 2)"
+  },
+  "notes": [
+    "State (carts, orders, returns, wishlist, addresses, payments, accounts, reviews) lives in a SQLite DB inside the container; it is restored from the committed seed on every container start.",
+    "/_health was added to this site's app.py by the fork (the upstream app has none).",
+    "Images are local (static/images, 68 MB); templates make no external network calls.",
+    "SECRET_KEY is fixed, so a browser session cookie survives a container recreate and stays logged in; clear cookies between runs if that matters.",
+    "/checkout is csrf.exempt; new orders get wall-clock timestamps and random-looking order numbers: assert structure, not values."
+  ]
+}

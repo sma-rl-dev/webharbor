@@ -5,9 +5,8 @@
 #                  so the other ~150 sites (640 MB) never enter the build.
 # The site's instance_seed/ DB and static/images are committed in the fork, so the
 # build is hermetic apart from the base image and PyPI.
-# At runtime app.py copies instance_seed/<site>.db to instance/<site>.db when the
-# latter is missing; instance/ is not in the image, so every new container starts
-# from the pristine seed.
+# At start CMD copies instance_seed/ to instance/ (as upstream websyn_start.sh does);
+# instance/ is not in the image, so every new container starts from the pristine seed.
 
 FROM python:3.12-slim-bookworm@sha256:782412e85d0f0984994c290652577d4018aff08145c85b262bb63dc0c7522254
 
@@ -32,4 +31,4 @@ COPY --from=site --chown=app:app . /srv/site
 RUN rm -rf instance __pycache__ && test -n "$(ls instance_seed/*.db)"
 
 EXPOSE 8000
-CMD ["python3", "-c", "from app import app; app.run(host='0.0.0.0', port=8000, debug=False, use_reloader=False, threaded=True)"]
+CMD ["sh", "-c", "mkdir -p instance && cp -a instance_seed/. instance/ && exec python3 -c \"from app import app; app.run(host='0.0.0.0', port=8000, debug=False, use_reloader=False, threaded=True)\""]
