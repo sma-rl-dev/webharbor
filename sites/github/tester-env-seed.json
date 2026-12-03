@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "app": "webharbor-github",
+  "site": "github",
+  "theme": "Offline GitHub mirror: 685 public repositories with READMEs, releases, contributors, wikis and commits, 3076 issues/PRs, 576 users, stars/watches/follows, pricing, Copilot, Skills and customer-story pages",
+  "credentials": {
+    "primary": {"email": "alice.j@test.com", "username": "alice_j", "password": "TestPass123!", "full_name": "Alice Johnson"},
+    "users": [
+      {"email": "alice.j@test.com", "username": "alice_j", "full_name": "Alice Johnson", "plan": "free", "stars": 7, "watching": 3, "following": 5, "issues_authored": 2},
+      {"email": "bob.c@test.com", "username": "bob_c", "full_name": "Bob Chen", "plan": "free", "stars": 5, "watching": 3, "following": 4, "issues_authored": 3},
+      {"email": "carol.d@test.com", "username": "carol_d", "full_name": "Carol Diaz", "plan": "free", "stars": 6, "watching": 2, "following": 4, "issues_authored": 1},
+      {"email": "david.k@test.com", "username": "david_k", "full_name": "David Kim", "plan": "team", "stars": 6, "watching": 3, "following": 4, "issues_authored": 2}
+    ],
+    "note": "All four users share TestPass123!; the login form field is 'login' (username or email). None of them owns a repository. The other 572 users (octocat, torvalds, gaearon, ...) are repository owners with no known password."
+  },
+  "health": {"ok": true, "site": "github", "repos": 685, "users": 576, "issues": 3076},
+  "login_check": {"path": "/account", "expect_text": "alice_j", "field": "login"},
+  "seed_command": "./tester-env seed --site github (recreates the container from the committed instance_seed DB; also done by deploy)",
+  "reset_command": "./tester-env reset --site github && ./tester-env deploy --site github",
+  "verify_command": "./tester-env verify --site github",
+  "counts": {
+    "users": 576, "repositories": 685, "repositories_with_readme": 672, "repositories_with_release": 476,
+    "issues_and_prs": 3076, "open_issues": 1177, "closed_issues": 853, "open_prs": 333, "closed_prs": 178, "merged_prs": 535,
+    "issue_comments": 15, "topics": 626, "repo_topics": 1960, "stars": 27, "watches": 11, "follows": 29,
+    "archived_repos": 11, "forks": 0, "private_repos": 0
+  },
+  "records": {
+    "top_repos_by_stars": "facebook/react 228003 (JavaScript, v18.3.1, 901 open issues), vuejs/vue 208002, tensorflow/tensorflow 185002 (Python, 74000 forks, 3101 open issues), torvalds/linux 180001, ohmyzsh/ohmyzsh 168000 (Shell), microsoft/vscode 163002, huggingface/transformers 136001, vercel/next.js 128002",
+    "languages": "Python 206 repos, JavaScript 100, TypeScript 68, C++ 58, Rust 50, Go 47, Ruby 40, C# 36",
+    "issue_heavy_repos": "tensorflow/tensorflow 33 issues/PRs, angular/angular 30, microsoft/vscode 27, kubernetes/kubernetes 27",
+    "alice_stars": "tensorflow/tensorflow, facebook/react, vuejs/vue, tiangolo/fastapi, django/django, vercel/next.js, pallets/flask",
+    "alice_issues": "facebook/react #4 'useState hook causes unexpected re-render on complex state updates' (open); django/django #1 'ORM query optimization for many-to-many with prefetch_related' (open)",
+    "interactions": "/star/toggle, /watch/toggle, /follow/toggle, /fork, /new (create repo), /<user>/<repo>/issues/new, issue comment/close/reopen"
+  },
+  "notes": [
+    "State (accounts, repos, issues, comments, stars, watches, follows) lives in a SQLite DB inside the container; it is restored from the committed seed on every container start.",
+    "/_health was added to this site's app.py by the fork (the upstream app has none).",
+    "Pages are static snapshots: 'updated within the last N days' style tasks depend on the wall clock vs the frozen seed dates.",
+    "Repository READMEs and some seed text contain external https links (github.com, shields.io badges) as plain text/links; the server itself makes no outbound requests, but a browser following them will hit the real internet.",
+    "SECRET_KEY is fixed, so a browser session cookie survives a container recreate; clear cookies between runs if that matters."
+  ]
+}

@@ -3299,6 +3299,12 @@ def post_seed_tweaks():
         db.session.commit()
 
 
+@app.route('/_health')
+def health():
+    return jsonify({'ok': True, 'site': 'github', 'repos': Repository.query.count(),
+                    'users': User.query.count(), 'issues': Issue.query.count()})
+
+
 def create_app():
     with app.app_context():
         db.create_all()
